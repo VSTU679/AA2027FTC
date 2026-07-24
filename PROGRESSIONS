@@ -1,0 +1,26 @@
+Step 1
+Basic Mecanum Drive
+        ↓
+Step 2
+IMU Initialization
+        ↓
+Step 3
+Field-Centric Drive
+        ↓
+Step 4
+Snap-to-Angle (PID)
+        ↓
+Step 5
+Odometry Localization
+        ↓
+Step 6
+Drive to Pose
+        ↓
+Step 7
+Pedro Pathing
+        ↓
+Step 8
+Limelight + AprilTags
+        ↓
+Step 9
+Automatic Alignment
