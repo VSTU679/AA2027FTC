@@ -1,0 +1,70 @@
+package org.firstinspires.ftc.teamcode;
+
+
+import com.qualcomm.robotcore.eventloop.opmode.OpMode;
+import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
+
+
+import  org.firstinspires.ftc.teamcode.mechanisms.MecanumDrive;
+import org.firstinspires.ftc.teamcode.mechanisms.MecanumDriveLL;
+//WRITTEN BY VIHARI
+@TeleOp(name = "Field Oriented", group = "Drive")
+public class MecanumFieldOrientatedOpMode extends OpMode {
+    MecanumDriveLL drive = new MecanumDriveLL();
+    double forward, strafe, rotate;
+
+    @Override
+    public void init() {
+        drive.init(hardwareMap);
+        drive.resetHeading();
+        telemetry.addLine("Initialized!");
+        telemetry.update();
+    }
+
+    @Override
+    public void start() {
+        drive.startLimelight();
+    }
+
+    @Override
+    public void loop() {
+
+        double speed = gamepad1.right_bumper ? 0.4 : 1.0;
+
+        forward = -gamepad1.left_stick_y * speed;
+        strafe = gamepad1.left_stick_x * speed;
+        rotate = gamepad1.right_stick_x * speed;
+
+        if (gamepad1.options) {
+            drive.resetHeading();
+        }
+
+        if (gamepad1.y) {
+            drive.alignFull();
+        } else {
+            drive.driveFieldRelative(forward, strafe, rotate);
+        }
+
+
+        drive.updateLimelightOrientation();       // feed heading first
+
+
+        telemetry.addData("Tx", drive.getTagTx());
+        telemetry.addData("Has Tag", drive.hasTag());
+
+
+
+
+
+        double[] pose = drive.getTagPoseXYZ();     // ← new, tag-relative pose
+        telemetry.addData("X", pose[0]);
+        telemetry.addData("Y", pose[1]);
+        telemetry.addData("Z", pose[2]);
+
+
+
+        double heading = drive.getHeadingDegrees();  // we'll make this
+        telemetry.addData("Heading (deg)", heading);
+        telemetry.update();
+    }
+}
