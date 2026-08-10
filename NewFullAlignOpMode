@@ -46,7 +46,7 @@ public class MecanumFieldOrientatedOpMode extends OpMode {
         }
 
 
-        drive.updateLimelightOrientation();       // feed heading first
+        drive.updateLimelightOrientation();       
 
 
         telemetry.addData("Tx", drive.getTagTx());
@@ -56,14 +56,14 @@ public class MecanumFieldOrientatedOpMode extends OpMode {
 
 
 
-        double[] pose = drive.getTagPoseXYZ();     // ← new, tag-relative pose
+        double[] pose = drive.getTagPoseXYZ();     
         telemetry.addData("X", pose[0]);
         telemetry.addData("Y", pose[1]);
         telemetry.addData("Z", pose[2]);
 
 
 
-        double heading = drive.getHeadingDegrees();  // we'll make this
+        double heading = drive.getHeadingDegrees();  
         telemetry.addData("Heading (deg)", heading);
         telemetry.update();
     }
