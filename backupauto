@@ -1,0 +1,152 @@
+package org.firstinspires.ftc.teamcode.auto;
+
+import com.qualcomm.robotcore.eventloop.opmode.Autonomous;
+import com.qualcomm.robotcore.eventloop.opmode.OpMode;
+import com.qualcomm.robotcore.hardware.DcMotor;
+import com.qualcomm.robotcore.hardware.DcMotorEx;
+import com.qualcomm.robotcore.hardware.DcMotorSimple;
+import com.qualcomm.robotcore.hardware.Servo;
+import com.qualcomm.robotcore.util.ElapsedTime;
+
+/*
+ * BACKUP AUTO: no Pedro, no tuning needed. Works on either alliance.
+ *   1. Spin up flywheel, aim turret
+ *   2. Shoot 4 preloads from the starting spot  -> tip 1 (start on the tippable side)
+ *   3. Drive forward for DRIVE_TIME seconds     -> LEAVE
+ *
+ * If the drivetrain isn't ready, set DRIVE_TIME = 0 and it just shoots.
+ * Every value marked FILL IN needs a real number.
+ */
+@Autonomous(name = "BACKUP - Shoot Preload + Leave", group = "Backup")
+public class BackupShootAuto extends OpMode {
+
+    // ===================== FILL IN =====================
+    static final double FLYWHEEL_VELOCITY = 0;     // FILL IN: ticks/sec from the tuning OpMode
+    static final double SPEED_TOLERANCE   = 50;
+    static final double SPINUP_TIMEOUT    = 3.0;   // shoot anyway after this many sec
+    static final double SHOOT_TIME        = 0;     // FILL IN: seconds the gate stays open to shoot all 4
+
+    static final double GATE_OPEN   = 0.8;
+    static final double GATE_CLOSED = 0.0;
+    static final double TURRET_AIM  = 0.5;         // FILL IN: turret position aiming at Cell from start
+
+    static final String TRANSFER_NAME  = "";       // FILL IN if shooting needs a transfer motor, else leave ""
+    static final double TRANSFER_POWER = 1.0;
+
+    static final double DRIVE_POWER = 0.4;         // forward power for LEAVE
+    static final double DRIVE_TIME  = 0;           // FILL IN: seconds to drive (try ~1.0). 0 = don't drive
+
+    // ===================== HARDWARE =====================
+    private DcMotor leftFront, rightFront, leftBack, rightBack;
+    private DcMotor transfer;
+    private DcMotorEx shooter;
+    private Servo servoGate, turret;
+    private boolean driveReady = false;
+
+    private enum State { SPINUP, FIRE, DRIVE, DONE }
+    private State state = State.SPINUP;
+    private final ElapsedTime stateTimer = new ElapsedTime();
+
+    private void setState(State s) {
+        state = s;
+        stateTimer.reset();
+    }
+
+    @Override
+    public void init() {
+        shooter = hardwareMap.get(DcMotorEx.class, "Flywheel");
+        shooter.setDirection(DcMotorSimple.Direction.REVERSE);
+        shooter.setMode(DcMotor.RunMode.RUN_USING_ENCODER);
+        shooter.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.FLOAT);
+
+        servoGate = hardwareMap.get(Servo.class, "servoGate");
+        turret = hardwareMap.get(Servo.class, "turret");
+
+        transfer = TRANSFER_NAME.isEmpty() ? null : hardwareMap.tryGet(DcMotor.class, TRANSFER_NAME);
+
+        // Drive motors are optional so this still runs if the drivetrain isn't wired yet
+        leftFront  = hardwareMap.tryGet(DcMotor.class, "leftFront");
+        rightFront = hardwareMap.tryGet(DcMotor.class, "rightFront");
+        leftBack   = hardwareMap.tryGet(DcMotor.class, "leftBack");
+        rightBack  = hardwareMap.tryGet(DcMotor.class, "rightBack");
+        driveReady = leftFront != null && rightFront != null && leftBack != null && rightBack != null;
+
+        if (driveReady) {
+            leftFront.setDirection(DcMotor.Direction.REVERSE);
+            leftBack.setDirection(DcMotor.Direction.REVERSE);
+            for (DcMotor m : new DcMotor[]{leftFront, rightFront, leftBack, rightBack}) {
+                m.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
+                m.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
+            }
+        }
+
+        servoGate.setPosition(GATE_CLOSED);
+        turret.setPosition(TURRET_AIM);
+
+        telemetry.addData("Drivetrain found", driveReady);
+        telemetry.update();
+    }
+
+    @Override
+    public void start() {
+        shooter.setVelocity(FLYWHEEL_VELOCITY);
+        setState(State.SPINUP);
+    }
+
+    @Override
+    public void loop() {
+        switch (state) {
+            case SPINUP:
+                if (atSpeed() || stateTimer.seconds() > SPINUP_TIMEOUT) {
+                    servoGate.setPosition(GATE_OPEN);
+                    if (transfer != null) transfer.setPower(TRANSFER_POWER);
+                    setState(State.FIRE);
+                }
+                break;
+
+            case FIRE:
+                if (stateTimer.seconds() > SHOOT_TIME) {
+                    servoGate.setPosition(GATE_CLOSED);
+                    if (transfer != null) transfer.setPower(0);
+                    shooter.setVelocity(0);
+                    setDrive(DRIVE_POWER);
+                    setState(State.DRIVE);
+                }
+                break;
+
+            case DRIVE:
+                if (stateTimer.seconds() > DRIVE_TIME) {
+                    setDrive(0);
+                    setState(State.DONE);
+                }
+                break;
+
+            case DONE:
+                break;
+        }
+
+        telemetry.addData("State", state);
+        telemetry.addData("Flywheel", "%.0f / %.0f", shooter.getVelocity(), FLYWHEEL_VELOCITY);
+        telemetry.addData("Drivetrain found", driveReady);
+        telemetry.update();
+    }
+
+    @Override
+    public void stop() {
+        shooter.setVelocity(0);
+        setDrive(0);
+        if (transfer != null) transfer.setPower(0);
+    }
+
+    private boolean atSpeed() {
+        return Math.abs(FLYWHEEL_VELOCITY - shooter.getVelocity()) < SPEED_TOLERANCE;
+    }
+
+    private void setDrive(double power) {
+        if (!driveReady) return;
+        leftFront.setPower(power);
+        rightFront.setPower(power);
+        leftBack.setPower(power);
+        rightBack.setPower(power);
+    }
+}
