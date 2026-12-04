@@ -1,0 +1,237 @@
+package org.firstinspires.ftc.teamcode.auto;
+
+import com.pedropathing.api.Paths;
+import com.pedropathing.api.PoseFactory;
+import com.pedropathing.follower.Follower;
+import com.pedropathing.math.Pose;
+import com.pedropathing.paths.Path;
+import com.qualcomm.robotcore.eventloop.opmode.Autonomous;
+import com.qualcomm.robotcore.eventloop.opmode.OpMode;
+import com.qualcomm.robotcore.hardware.DcMotor;
+import com.qualcomm.robotcore.hardware.DcMotorEx;
+import com.qualcomm.robotcore.hardware.DcMotorSimple;
+import com.qualcomm.robotcore.hardware.Servo;
+import com.qualcomm.robotcore.util.ElapsedTime;
+
+import org.firstinspires.ftc.teamcode.pedro.Constants;
+
+/*
+ * BLUE, TIPPABLE SIDE, PARTNER CAN SHOOT 4
+ *   1. Drive forward, shoot 4 preloads   -> tip 1
+ *   2. Drive to Garden, intake 4 while driving along the wall
+ *   3. Drive to partner's Cell, shoot 4  -> tip 2 (with partner's 4)
+ *   4. Park
+ *
+ * Every value marked FILL IN needs a real number before this will work.
+ * Needs Pedro tuned (Constants.java) before testing.
+ */
+@Autonomous(name = "BLUE Tippable - Partner Shoots", group = "Blue")
+public class BlueTippableAuto extends OpMode {
+
+    // ===================== FILL IN: SHOOTER =====================
+    static final double FLYWHEEL_VELOCITY = 0;      // FILL IN: ticks/sec from the tuning OpMode
+    static final double SPEED_TOLERANCE   = 50;     // how close counts as "at speed"
+    static final double SPINUP_TIMEOUT    = 2.0;    // shoot anyway after this many sec
+    static final double SHOOT_TIME        = 0;      // FILL IN: seconds the gate stays open to shoot all 4
+
+    static final double GATE_OPEN   = 0.8;          // from the tuning OpMode
+    static final double GATE_CLOSED = 0.0;
+
+    static final double TURRET_PRELOAD = 0.5;       // FILL IN: turret position aiming at Cell from point1
+    static final double TURRET_PARTNER = 0.5;       // FILL IN: turret position aiming at Cell from point4
+
+    // ===================== FILL IN: INTAKE =====================
+    static final String INTAKE_NAME   = "intakeLeft";   // FILL IN: config name of intake motor
+    static final double INTAKE_POWER  = 1.0;            // flip to -1.0 if it spits balls out
+    static final String TRANSFER_NAME = "";             // FILL IN if shooting needs a transfer motor, else leave ""
+    static final double TRANSFER_POWER = 1.0;
+
+    // ===================== POSES (blue side) =====================
+    // OPTION A (active): MIRRORED from red across the field's center line.
+    //   x -> 144 - x, heading -> 180 - heading
+    // CHECK in the visualizer that "start" is at BLUE's tippable (up) Cell.
+    // If it lands at the DOWN Cell instead, the field is rotated, not mirrored:
+    // comment out Option A and uncomment Option B.
+    private final PoseFactory pf = PoseFactory.degrees();
+    private final Pose start     = pf.of(88, 7.9785, 90);
+    private final Pose shoot1    = pf.of(87.9128, 16.3647, 90);
+    private final Pose garden    = pf.of(87.53, 8.1225, 0);
+    private final Pose gardenEnd = pf.of(136.1793, 7.9999, 0);
+    private final Pose shoot2    = pf.of(94.9228, 115.8912, 270);
+    private final Pose park      = pf.of(129.8387, 103.5721, 160.5661);
+
+    // OPTION B: ROTATED 180 degrees from red.
+    //   x -> 144 - x, y -> 144 - y, heading -> heading + 180
+    // private final Pose start     = pf.of(88, 136.0215, 270);
+    // private final Pose shoot1    = pf.of(87.9128, 127.6353, 270);
+    // private final Pose garden    = pf.of(87.53, 135.8775, 0);
+    // private final Pose gardenEnd = pf.of(136.1793, 136.0001, 0);
+    // private final Pose shoot2    = pf.of(94.9228, 28.1088, 90);
+    // private final Pose park      = pf.of(129.8387, 40.4279, 199.4339);
+
+    // ===================== HARDWARE =====================
+    private Follower follower;
+    private DcMotorEx shooter;
+    private Servo servoGate, turret;
+    private DcMotor intake, transfer;
+
+    private Path toShoot1, toGarden, throughGarden, toShoot2, toPark;
+
+    private enum State {
+        DRIVE_TO_SHOOT1, SHOOT1_SPINUP, SHOOT1_FIRE,
+        DRIVE_TO_GARDEN, INTAKE_GARDEN,
+        DRIVE_TO_SHOOT2, SHOOT2_SPINUP, SHOOT2_FIRE,
+        PARK, DONE
+    }
+    private State state = State.DRIVE_TO_SHOOT1;
+    private final ElapsedTime stateTimer = new ElapsedTime();
+
+    private void setState(State s) {
+        state = s;
+        stateTimer.reset();
+    }
+
+    @Override
+    public void init() {
+        follower = Constants.create(hardwareMap);
+        follower.setPose(start);
+
+        shooter = hardwareMap.get(DcMotorEx.class, "Flywheel");
+        shooter.setDirection(DcMotorSimple.Direction.REVERSE);
+        shooter.setMode(DcMotor.RunMode.RUN_USING_ENCODER);
+        shooter.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.FLOAT);
+
+        servoGate = hardwareMap.get(Servo.class, "servoGate");
+        turret = hardwareMap.get(Servo.class, "turret");
+
+        // Optional hardware: won't crash if missing from the config
+        intake = INTAKE_NAME.isEmpty() ? null : hardwareMap.tryGet(DcMotor.class, INTAKE_NAME);
+        transfer = TRANSFER_NAME.isEmpty() ? null : hardwareMap.tryGet(DcMotor.class, TRANSFER_NAME);
+
+        servoGate.setPosition(GATE_CLOSED);
+        turret.setPosition(TURRET_PRELOAD);
+
+        buildPaths();
+    }
+
+    private void buildPaths() {
+        toShoot1      = Paths.line(start, shoot1).linear(start, shoot1);
+        toGarden      = Paths.line(shoot1, garden).constant(garden);
+        throughGarden = Paths.line(garden, gardenEnd).constant(gardenEnd);
+        toShoot2      = Paths.line(gardenEnd, shoot2).constant(shoot2);
+        toPark        = Paths.line(shoot2, park).reverseTangent();
+    }
+
+    @Override
+    public void start() {
+        // Spin up the flywheel right away so it's ready at shoot1
+        shooter.setVelocity(FLYWHEEL_VELOCITY);
+        follower.follow(toShoot1);
+        setState(State.DRIVE_TO_SHOOT1);
+    }
+
+    @Override
+    public void loop() {
+        follower.update();
+
+        switch (state) {
+            case DRIVE_TO_SHOOT1:
+                if (!follower.isBusy()) setState(State.SHOOT1_SPINUP);
+                break;
+
+            case SHOOT1_SPINUP:
+                if (atSpeed() || stateTimer.seconds() > SPINUP_TIMEOUT) {
+                    openGate();
+                    setState(State.SHOOT1_FIRE);
+                }
+                break;
+
+            case SHOOT1_FIRE:
+                if (stateTimer.seconds() > SHOOT_TIME) {
+                    closeGate();
+                    follower.follow(toGarden);
+                    setState(State.DRIVE_TO_GARDEN);
+                }
+                break;
+
+            case DRIVE_TO_GARDEN:
+                if (!follower.isBusy()) {
+                    setIntake(INTAKE_POWER);
+                    follower.follow(throughGarden);
+                    setState(State.INTAKE_GARDEN);
+                }
+                break;
+
+            case INTAKE_GARDEN:
+                if (!follower.isBusy()) {
+                    // keep intaking during the drive to make sure all 4 are in
+                    turret.setPosition(TURRET_PARTNER);
+                    follower.follow(toShoot2);
+                    setState(State.DRIVE_TO_SHOOT2);
+                }
+                break;
+
+            case DRIVE_TO_SHOOT2:
+                if (!follower.isBusy()) {
+                    setIntake(0);
+                    setState(State.SHOOT2_SPINUP);
+                }
+                break;
+
+            case SHOOT2_SPINUP:
+                if (atSpeed() || stateTimer.seconds() > SPINUP_TIMEOUT) {
+                    openGate();
+                    setState(State.SHOOT2_FIRE);
+                }
+                break;
+
+            case SHOOT2_FIRE:
+                if (stateTimer.seconds() > SHOOT_TIME) {
+                    closeGate();
+                    shooter.setVelocity(0);
+                    follower.follow(toPark);
+                    setState(State.PARK);
+                }
+                break;
+
+            case PARK:
+                if (!follower.isBusy()) setState(State.DONE);
+                break;
+
+            case DONE:
+                break;
+        }
+
+        telemetry.addData("State", state);
+        telemetry.addData("Pose", follower.pose());
+        telemetry.addData("Flywheel", "%.0f / %.0f", shooter.getVelocity(), FLYWHEEL_VELOCITY);
+        telemetry.addData("At speed", atSpeed());
+        telemetry.update();
+    }
+
+    @Override
+    public void stop() {
+        shooter.setVelocity(0);
+        setIntake(0);
+        if (transfer != null) transfer.setPower(0);
+    }
+
+    // ===================== HELPERS =====================
+    private boolean atSpeed() {
+        return Math.abs(FLYWHEEL_VELOCITY - shooter.getVelocity()) < SPEED_TOLERANCE;
+    }
+
+    private void openGate() {
+        servoGate.setPosition(GATE_OPEN);
+        if (transfer != null) transfer.setPower(TRANSFER_POWER);
+    }
+
+    private void closeGate() {
+        servoGate.setPosition(GATE_CLOSED);
+        if (transfer != null) transfer.setPower(0);
+    }
+
+    private void setIntake(double power) {
+        if (intake != null) intake.setPower(power);
+    }
+}
