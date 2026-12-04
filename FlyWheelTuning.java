@@ -11,7 +11,7 @@ import com.qualcomm.robotcore.hardware.PIDFCoefficients;
 @TeleOp
 public class FlyWheelTuning extends OpMode {
     public DcMotorEx flywheelmotor;
-    public double highvelocity = 1500;
+    public double highvelocity = 5000;
 
     public double lowvelocty = 900;
 
@@ -25,7 +25,7 @@ public class FlyWheelTuning extends OpMode {
 
     @Override
     public void init(){
-        flywheelmotor = hardwareMap.get(DcMotorEx.class, "motor");
+        flywheelmotor = hardwareMap.get(DcMotorEx.class, "flywheel");
         flywheelmotor.setMode(DcMotor.RunMode.RUN_USING_ENCODER);
         flywheelmotor.setDirection(DcMotorSimple.Direction.REVERSE);
         PIDFCoefficients pidfCoefficents = new PIDFCoefficients(P,0,0,F);
@@ -44,7 +44,7 @@ public class FlyWheelTuning extends OpMode {
             }
         }
 
-        if (gamepad1.backWasPressed()) {
+        if (gamepad1.aWasPressed()) {
             stepIndex = (stepIndex + 1) % stepSizes.length;
 
         }
